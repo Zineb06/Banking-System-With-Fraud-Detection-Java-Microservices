@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 
@@ -26,7 +27,9 @@ public class TransactionService {
 
     private final TransactionRepository transactionRepository;
     private final AccountServiceClient accountServiceClient;
+
     private final KafkaTemplate<String, Object> kafkaTemplate;
+    private final RedisTemplate<String, String> redisTemplate;
 
     private static final String TRANSACTION_INITATED_TOPIC = "transaction.initiated";
     private static final String TRANSACTION_COMPLETED_TOPIC = "transaction.completed";
@@ -92,6 +95,39 @@ public class TransactionService {
                 .stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
+    }
+
+    public TransactionResponse verifyOTP(String transactionId, String otp) {
+        log.info("OTP verification requested for trnasaction : {}", transactionId);
+
+        Transaction transaction = transactionRepository.findById(transactionId)
+                .orElseThrow(() -> new RuntimeException(
+                        "Transaction not found : " + transactionId));
+
+        String otpKey = "verification otp : " + transactionId;
+        String storedOtp = redisTemplate.opsForValue().get(otpKey);
+
+        if (storedOtp == null) {
+            // otp expired
+            log.warn("otp expired for transaction : {}", transactionId);
+            compensateTransaction(transaction, "otp expired.. transaction cancelled.. amount refunded");
+            return mapToResponse(transaction);
+        }
+
+        if (!storedOtp.equals(otp)) {
+            // block acc and refund
+            log.warn("wrong otp .. blocking account and refunding: {}", transactionId);
+            redisTemplate.delete(otpKey);
+            blockAccountAndRefund(transaction,
+                    "wrong otp entered.. transaction cancelled and account blocked");
+            return mapToResponse(transaction);
+        }
+
+        // otp correct - complete transaction
+        log.info("OTP verified ... completing transaction {} ..", transactionId);
+        redisTemplate.delete(otpKey);
+        completeTransaction(transaction);
+        return mapToResponse(transaction);
     }
 
     private TransactionResponse mapToResponse(Transaction transaction) {
