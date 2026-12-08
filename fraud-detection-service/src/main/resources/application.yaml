@@ -1,8 +1,13 @@
+spring:
+  application:
+    name: fraud-detection-service
+    spring:
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
 fraud:
   max-transactions-per-minute: 5
   suspicious-amount-multiplier: 5
   max-balance-percentage: 0.90
-
-spring:
-  application:
-    name: fraud-detection-service

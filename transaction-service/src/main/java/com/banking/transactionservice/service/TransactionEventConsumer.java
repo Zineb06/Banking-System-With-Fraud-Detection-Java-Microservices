@@ -28,6 +28,8 @@ public class TransactionEventConsumer {
 
     private final KafkaTemplate<String, Object> kafkaTemplate;
 
+    private final TransactionService transactionService;
+
     private static final String TRANSACTION_OTP_GENERATED_TOPIC = "transaction.otp.generated";
 
     /**
@@ -82,6 +84,14 @@ public class TransactionEventConsumer {
             log.error("Error processing ... a verification is required : {}", e.getMessage());
         }
 
+    }
+
+    public void consumeFraudCheckCleanResult(@Payload Map<String, Object> payload) {
+        try {
+            String transactionId = (String) payload.get("transactionId");
+        } catch (Exception e) {
+            log.error("Error processing fraud check result : {}", e.getMessage());
+        }
     }
 
 }

@@ -17,6 +17,7 @@ import com.banking.transactionservice.dto.TransferRequest;
 import com.banking.transactionservice.entity.Transaction;
 import com.banking.transactionservice.entity.TransactionStatus;
 import com.banking.transactionservice.entity.TransactionType;
+import com.banking.transactionservice.event.TransactionCompletedEvent;
 import com.banking.transactionservice.event.TransactionInitiatedEvent;
 import com.banking.transactionservice.repository.TransactionRepository;
 
@@ -122,7 +123,7 @@ public class TransactionService {
             // block acc and refund
             log.warn("wrong otp .. blocking account and refunding: {}", transactionId);
             redisTemplate.delete(otpKey);
-            blockAccountAndRefund(transaction,
+            blockAccountAndCompensate(transaction,
                     "wrong otp entered.. transaction cancelled and account blocked");
             return mapToResponse(transaction);
         }
@@ -183,6 +184,28 @@ public class TransactionService {
         transaction.setStatus(TransactionStatus.COMPLETED);
         transaction.setCompletedAt(LocalDateTime.now());
         transactionRepository.save(transaction);
+
+        TransactionCompletedEvent event = new TransactionCompletedEvent(
+                transaction.getId(),
+                transaction.getSenderAccountNumber(),
+                transaction.getReceiverAccountNumber(),
+                transaction.getAmount(),
+                transaction.getDescription());
+
+        kafkaTemplate.send(TRANSACTION_COMPLETED_TOPIC, transaction.getId(), event);
+
+        log.info("SAGA COMPLETE - transaction {} completed successfully..", transaction.getId());
+    }
+
+    public void processCleanResult(String transactionId) {
+        Transaction transaction = transactionRepository.findById(transactionId)
+                .orElseThrow(() -> new RuntimeException(
+                        "Transaction not found : " + transactionId));
+        if (transaction.getStatus() != TransactionStatus.PROCESSING) {
+            log.warn("transaction : {} is not in processing state -- ignoring..", transactionId);
+            return;
+        }
+
     }
 
     private TransactionResponse mapToResponse(Transaction transaction) {
