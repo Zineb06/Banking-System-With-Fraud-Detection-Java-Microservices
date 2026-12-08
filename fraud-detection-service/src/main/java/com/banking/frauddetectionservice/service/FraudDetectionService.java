@@ -148,7 +148,7 @@ public class FraudDetectionService {
     }
 
     private boolean isBalanceCheckFailed(BigDecimal senderBalance, BigDecimal amount) {
-        BigDecimal threshold = senderBalance.multiply(BigDecimal.valueOf(0.9));
+        BigDecimal threshold = senderBalance.multiply(BigDecimal.valueOf(maxBalancePercentage));
         log.info("balance check - amount : {} threshold: {} suspicious: {}",
                 amount, threshold, amount.compareTo(threshold) > 0);
 
