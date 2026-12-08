@@ -1,6 +1,9 @@
 package com.banking.transactionservice.service;
 
+import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -34,6 +37,7 @@ public class TransactionService {
     private static final String TRANSACTION_INITATED_TOPIC = "transaction.initiated";
     private static final String TRANSACTION_COMPLETED_TOPIC = "transaction.completed";
     private static final String TRANSACTION_REFUNDED_TOPIC = "transaction.refunded";
+    private static final String FRAUD_DETECTED_TOPIC = "fraud.detected";
 
     /*
      * SAGA STEP 1 : initiate transfer
@@ -128,6 +132,57 @@ public class TransactionService {
         redisTemplate.delete(otpKey);
         completeTransaction(transaction);
         return mapToResponse(transaction);
+    }
+
+    private void compensateTransaction(Transaction transaction, String reason) {
+        log.warn("SAGA COMPENSATION .. refunding : {} amount : {}",
+                transaction.getSenderAccountNumber(),
+                transaction.getAmount());
+
+        // credit money back to sender (synchronously via feign to complete sage)
+        accountServiceClient.creditBalance(
+                transaction.getSenderAccountNumber(),
+                transaction.getAmount());
+
+        transaction.setStatus(TransactionStatus.FLAGGED);
+        transaction.setFailureReason(reason +
+                " saga compensation completed.. amount refunded at : " + LocalDateTime.now());
+
+        transactionRepository.save(transaction);
+
+        // publish refund event to kafka - notification service will alert user
+        Map<String, Object> refundEvent = new HashMap<>();
+        refundEvent.put("transactionId", transaction.getId());
+        refundEvent.put("senderAccountNumber", transaction.getSenderAccountNumber());
+        refundEvent.put("amount", transaction.getAmount());
+        refundEvent.put("reason", reason);
+
+        kafkaTemplate.send(TRANSACTION_REFUNDED_TOPIC, transaction.getId(), refundEvent);
+        log.info("SAGA COMPENSATION complete ... {} refunded to : {}",
+                transaction.getAmount(), transaction.getSenderAccountNumber());
+
+    }
+
+    private void blockAccountAndCompensate(Transaction transaction, String reason) {
+        // publish fraud.detected => acount service will block account
+        Map<String, Object> fraudEvent = new HashMap<>();
+        fraudEvent.put("accountNumber", transaction.getId());
+        fraudEvent.put("reason", reason);
+        fraudEvent.put("transactionId", transaction.getId());
+
+        kafkaTemplate.send(FRAUD_DETECTED_TOPIC, transaction.getSenderAccountNumber(), fraudEvent);
+        log.warn("fraud.detected published .. acount : {} will be blocked, please contact your bank",
+                transaction.getSenderAccountNumber());
+
+        // saga compensation - refund sender :
+        compensateTransaction(transaction, reason);
+
+    }
+
+    private void completeTransaction(Transaction transaction) {
+        transaction.setStatus(TransactionStatus.COMPLETED);
+        transaction.setCompletedAt(LocalDateTime.now());
+        transactionRepository.save(transaction);
     }
 
     private TransactionResponse mapToResponse(Transaction transaction) {
