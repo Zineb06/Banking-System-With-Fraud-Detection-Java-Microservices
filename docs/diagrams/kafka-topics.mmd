@@ -1,0 +1,25 @@
+flowchart LR
+    T["Transaction Service"]
+    F["Fraud Detection"]
+    A["Account Service"]
+    N["Notification Service"]
+
+    t1[["transaction.initiated"]]
+    t2[["verification.required"]]
+    t3[["fraud.check.clean"]]
+    t4[["transaction.otp.generated"]]
+    t5[["transaction.completed"]]
+    t6[["transaction.refunded"]]
+    t7[["fraud.detected"]]
+
+    T --> t1 --> F
+    F --> t2 --> T
+    F --> t3 --> T
+    T --> t4 --> N
+    T --> t5 --> A
+    T --> t5 --> N
+    T --> t6 --> N
+    T --> t7 --> A
+
+    classDef topic fill:#F3E8FF,stroke:#8250DF,color:#2A0D57
+    class t1,t2,t3,t4,t5,t6,t7 topic

@@ -1,0 +1,12 @@
+stateDiagram-v2
+    direction LR
+    [*] --> PROCESSING: transfer() · sender debited
+    PROCESSING --> COMPLETED: fraud.check.clean
+    PROCESSING --> PENDING_VERIFICATION: verification.required<br/>(OTP issued, TTL 5 min)
+    PENDING_VERIFICATION --> COMPLETED: correct OTP
+    PENDING_VERIFICATION --> FLAGGED: OTP expired → refund
+    PENDING_VERIFICATION --> FLAGGED: wrong OTP → refund + block account
+    PROCESSING --> FAILED: technical error
+    COMPLETED --> [*]
+    FLAGGED --> [*]
+    FAILED --> [*]
