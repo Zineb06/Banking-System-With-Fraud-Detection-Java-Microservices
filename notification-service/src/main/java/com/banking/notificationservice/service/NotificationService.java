@@ -39,9 +39,9 @@ public class NotificationService {
         
     }
 
-    private void sendAlert(String accountNumber, String message){
+    private void sendAlert(String accountNumber, String message) {
         // send alert to user via email or sms
-        log.inf
+
     }
 
 }
