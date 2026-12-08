@@ -1,0 +1,15 @@
+flowchart TD
+    in([transaction.initiated received]) --> bal["Fetch sender balance<br/>Account Service (Feign)"]
+    bal --> v{"Rule 1: Velocity<br/>Redis INCR fraud:velocity{acc}<br/>TTL 60s<br/>count > 5 / min?"}
+    v -- Yes --> sus
+    v -- No --> a{"Rule 2: Amount spike<br/>amount > 5 × running average?<br/>(avg kept in Redis)"}
+    a -- Yes --> sus
+    a -- No --> b{"Rule 3: Balance drain<br/>amount > 90% of balance?"}
+    b -- Yes --> sus
+    b -- No --> clean["publish fraud.check.clean"]
+    sus["publish verification.required<br/>(with reason)"]
+
+    classDef ok fill:#EAF7EE,stroke:#2DA44E,color:#0B2E17
+    classDef warn fill:#FFF8C5,stroke:#BF8700,color:#3B2A00
+    class clean ok
+    class sus warn

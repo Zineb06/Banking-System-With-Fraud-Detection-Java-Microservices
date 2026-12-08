@@ -1,0 +1,73 @@
+sequenceDiagram
+    autonumber
+    actor U as Customer
+    participant GW as API Gateway
+    participant T as Transaction Service<br/>(Orchestrator)
+    participant A as Account Service
+    participant K as Kafka
+    participant F as Fraud Detection
+    participant R as Redis
+    participant N as Notification
+
+    U->>GW: Transfer request (sender, receiver, amount)
+    GW->>GW: Rate limit check (key = client IP)
+    GW->>T: forward /api/v1/transactions/transfer
+
+    rect rgb(232, 241, 255)
+    Note over T,A: SAGA STEP 1: reserve funds (synchronous)
+    T->>A: PUT /accounts/{sender}/deduct?amount (Feign)
+    A-->>T: 200 balance deducted
+    T->>T: save Transaction (PROCESSING)
+    end
+
+    rect rgb(255, 244, 229)
+    Note over T,F: SAGA STEP 2: asynchronous fraud check
+    T->>K: transaction.initiated
+    T-->>U: 201 Created (status PROCESSING)
+    K->>F: transaction.initiated
+    F->>A: GET /accounts/{sender}/balance (Feign)
+    F->>R: INCR velocity counter (TTL 60s) · read/update avg amount
+    end
+
+    alt Clean transaction
+        F->>K: fraud.check.clean
+        K->>T: fraud.check.clean
+        T->>T: Transaction COMPLETED
+        T->>K: transaction.completed
+        K->>A: credit receiver
+    else Suspicious transaction
+        F->>K: verification.required (reason)
+        K->>T: verification.required
+        T->>R: SET OTP (6 digits, TTL 5 min)
+        T->>T: Transaction PENDING_VERIFICATION
+        T->>K: transaction.otp.generated
+        K->>N: transaction.otp.generated
+        N-->>U: OTP + reason
+        U->>T: verify OTP
+
+        alt Correct OTP
+            T->>R: DEL OTP
+            rect rgb(234, 247, 238)
+            Note over T,A: SAGA STEP 3: complete
+            T->>T: Transaction COMPLETED
+            T->>K: transaction.completed
+            K->>A: credit receiver account
+            end
+        else OTP expired
+            rect rgb(255, 235, 233)
+            Note over T,A: SAGA STEP 4: compensate
+            T->>A: PUT /accounts/{sender}/credit (refund)
+            T->>T: Transaction FLAGGED
+            T->>K: transaction.refunded
+            end
+        else Wrong OTP
+            rect rgb(255, 235, 233)
+            Note over T,A: SAGA STEP 4: compensate + block
+            T->>K: fraud.detected
+            K->>A: block sender account (BLOCKED)
+            T->>A: PUT /accounts/{sender}/credit (refund)
+            T->>T: Transaction FLAGGED
+            T->>K: transaction.refunded
+            end
+        end
+    end

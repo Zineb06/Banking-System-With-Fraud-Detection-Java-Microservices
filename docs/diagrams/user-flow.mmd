@@ -1,0 +1,34 @@
+flowchart TD
+    start([Customer opens banking app]) --> hasAcc{Has an account?}
+    hasAcc -- No --> create["POST /api/v1/accounts<br/>name · email · phone · type · initial deposit"]
+    create --> validate{Validation OK &<br/>email unique?}
+    validate -- No --> err1[/400 / error returned/]
+    validate -- Yes --> accOk["Account created<br/>12-digit account number · status ACTIVE<br/>daily limit 100 000 (SAVINGS) / 500 000 (others)"]
+    hasAcc -- Yes --> transfer
+    accOk --> transfer["Initiate transfer<br/>/api/v1/transactions/transfer"]
+
+    transfer --> gate{Gateway rate limit<br/>OK for this IP?}
+    gate -- No --> r429[/429 Too Many Requests/]
+    gate -- Yes --> funds{Sender ACTIVE &<br/>enough balance?}
+    funds -- No --> err2[/Transfer rejected/]
+    funds -- Yes --> processing["Amount deducted from sender<br/>Transaction = PROCESSING"]
+
+    processing --> fraud{Fraud checks}
+    fraud -- Clean --> done
+    fraud -- Suspicious --> otp["6-digit OTP generated (valid 5 min)<br/>Transaction = PENDING_VERIFICATION<br/>OTP sent to customer"]
+
+    otp --> enter{Customer enters OTP}
+    enter -- Correct --> done["Transaction COMPLETED<br/>Receiver credited · confirmation sent"]
+    enter -- Expired / not entered --> refund["Saga compensation<br/>Sender refunded · Transaction = FLAGGED"]
+    enter -- Wrong --> block["Account BLOCKED<br/>+ sender refunded · Transaction = FLAGGED"]
+
+    done --> history["View history<br/>GET /api/v1/transactions/account/{accountNumber}"]
+    refund --> history
+    block --> contact([Customer must contact the bank])
+
+    classDef ok fill:#EAF7EE,stroke:#2DA44E,color:#0B2E17
+    classDef bad fill:#FFEBE9,stroke:#CF222E,color:#4A0A0E
+    classDef warn fill:#FFF8C5,stroke:#BF8700,color:#3B2A00
+    class accOk,done,history ok
+    class err1,err2,r429,block,contact bad
+    class otp,refund warn

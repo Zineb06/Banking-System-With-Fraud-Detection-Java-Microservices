@@ -1,0 +1,200 @@
+classDiagram
+    direction TB
+
+    namespace AccountService {
+        class Account {
+            <<Entity>>
+            -String id
+            -String accountNumber
+            -String accountHolderName
+            -String email
+            -String phone
+            -AccountType accountType
+            -AccountStatus status
+            -BigDecimal balance
+            -BigDecimal dailyTransactionLimit
+            -LocalDateTime createdAt
+            -LocalDateTime updatedAt
+        }
+        class AccountType {
+            <<enumeration>>
+            SAVINGS
+            CURRENT
+            FIXED_DEPOSIT
+        }
+        class AccountStatus {
+            <<enumeration>>
+            ACTIVE
+            BLOCKED
+            CLOSED
+        }
+        class AccountController {
+            <<RestController>>
+            +createAccount(CreateAccountRequest) AccountResponse
+            +getAccount(accountNumber) AccountResponse
+            +getBalance(accountNumber) BigDecimal
+            +blockAccount(accountNumber) String
+            +deductBalance(accountNumber, amount) String
+            +creditBalance(accountNumber, amount) String
+        }
+        class AccountService_["AccountService"] {
+            <<Service>>
+            +createAccount(CreateAccountRequest) AccountResponse
+            +getAccount(String) AccountResponse
+            +getBalance(String) BigDecimal
+            +blockAccount(String) void
+            +deductBalance(String, BigDecimal) void
+            +creditBalance(String, BigDecimal) void
+            -generateAccountNumber() String
+        }
+        class AccountEventConsumer {
+            <<KafkaListener>>
+            +consumeTransactionCompleted(Map) void
+            +consumeFraudDetected(Map) void
+        }
+        class AccountRepository {
+            <<JpaRepository>>
+            +existsByEmail(String) boolean
+            +existsByAccountNumber(String) boolean
+            +findByAccountNumber(String) Optional~Account~
+        }
+        class CreateAccountRequest {
+            <<DTO>>
+            -String accountHolderName
+            -String email
+            -String phone
+            -AccountType accountType
+            -BigDecimal initialDeposit
+        }
+    }
+
+    namespace TransactionService {
+        class Transaction {
+            <<Entity>>
+            -String id
+            -String senderAccountNumber
+            -String receiverAccountNumber
+            -BigDecimal amount
+            -TransactionType type
+            -TransactionStatus status
+            -String description
+            -String failureReason
+            -String referenceNumber
+            -LocalDateTime createdAt
+            -LocalDateTime completedAt
+        }
+        class TransactionType {
+            <<enumeration>>
+            DEPOSIT
+            WITHDRAWAL
+            TRANSFER
+            PAYMENT
+        }
+        class TransactionStatus {
+            <<enumeration>>
+            PENDING
+            PROCESSING
+            PENDING_VERIFICATION
+            COMPLETED
+            FLAGGED
+            FAILED
+        }
+        class TransactionController {
+            <<RestController>>
+            +transfer(TransferRequest) TransactionResponse
+            +getTransaction(id) TransactionResponse
+            +getTransactionHistory(accountNumber) List
+            +verifyOTP(id, otp) TransactionResponse
+        }
+        class TransactionService_["TransactionService"] {
+            <<Service · Saga Orchestrator>>
+            +transfer(TransferRequest) TransactionResponse
+            +verifyOTP(String, String) TransactionResponse
+            -compensateTransaction(Transaction, String) void
+            -blockAccountAndCompensate(Transaction, String) void
+            -completeTransaction(Transaction) void
+        }
+        class TransactionEventConsumer {
+            <<KafkaListener>>
+            +consumeVerificationRequiredEvent(Map) void
+            +consumeFraudCheckCleanResult(Map) void
+        }
+        class TrxAccountServiceClient["AccountServiceClient"] {
+            <<FeignClient>>
+            +deductBalance(String, BigDecimal) String
+            +creditBalance(String, BigDecimal) String
+        }
+        class TransferRequest {
+            <<DTO>>
+            -String senderAccountNumber
+            -String receiverAccountNumber
+            -BigDecimal amount
+            -String description
+        }
+        class TransactionInitiatedEvent {
+            <<Event>>
+            -String transactionId
+            -String senderAccountNumber
+            -String receiverAccountNumber
+            -BigDecimal amount
+            -String description
+        }
+    }
+
+    namespace FraudDetectionService {
+        class FraudDetectionService_["FraudDetectionService"] {
+            <<Service>>
+            -int maxTransactionsPerMinute = 5
+            -double suspiciousAmountMultiplier = 5
+            -double maxBalancePercentage = 0.90
+            +checkTransaction(Map) void
+            -performFraudChecks(...) FraudCheckResult
+            -isVelocityExceeded(String) boolean
+            -isAmountSuspicious(String, BigDecimal) boolean
+            -isBalanceCheckFailed(BigDecimal, BigDecimal) boolean
+        }
+        class FraudDetectionEventConsumer {
+            <<KafkaListener>>
+            +consumeTransactionInitiated(Map) void
+        }
+        class FraudCheckResult {
+            -boolean fraud
+            -String reason
+        }
+        class FraudAccountServiceClient["AccountServiceClient "] {
+            <<FeignClient>>
+            +getBalance(String) BigDecimal
+        }
+    }
+
+    namespace NotificationService {
+        class NotificationService_["NotificationService"] {
+            <<KafkaListener>>
+            +consumeOtpGenerated(Map) void
+            -sendAlert(String, String) void
+        }
+    }
+
+    Account --> AccountType
+    Account --> AccountStatus
+    AccountController --> AccountService_
+    AccountEventConsumer --> AccountService_
+    AccountService_ --> AccountRepository
+    AccountRepository ..> Account : persists
+    AccountController ..> CreateAccountRequest
+
+    Transaction --> TransactionType
+    Transaction --> TransactionStatus
+    TransactionController --> TransactionService_
+    TransactionEventConsumer --> TransactionService_
+    TransactionService_ --> TrxAccountServiceClient
+    TransactionService_ ..> TransactionInitiatedEvent : publishes
+    TransactionService_ ..> Transaction : manages
+    TransactionController ..> TransferRequest
+
+    FraudDetectionEventConsumer --> FraudDetectionService_
+    FraudDetectionService_ --> FraudAccountServiceClient
+    FraudDetectionService_ ..> FraudCheckResult : returns
+
+    TrxAccountServiceClient ..> AccountController : HTTP
+    FraudAccountServiceClient ..> AccountController : HTTP

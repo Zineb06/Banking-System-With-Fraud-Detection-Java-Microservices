@@ -1,0 +1,47 @@
+flowchart LR
+    client(["Client<br/>(Web / Mobile / Postman)"])
+
+    subgraph edge["Edge Layer"]
+        gw["API Gateway<br/>Spring Cloud Gateway (WebFlux)<br/>IP-based Rate Limiting"]
+    end
+
+    subgraph core["Core Microservices"]
+        acc["Account Service<br/>:8081"]
+        trx["Transaction Service<br/>:8082<br/>(Saga Orchestrator)"]
+        fraud["Fraud Detection Service<br/>:8083"]
+        notif["Notification Service<br/>:8085"]
+        pay["Payment Service<br/>:8084"]
+    end
+
+    subgraph infra["Infrastructure (Docker Compose)"]
+        kafka[["Apache Kafka 7.4.0<br/>+ ZooKeeper"]]
+        redis[("Redis<br/>OTP · Velocity · Avg amount · Rate limit")]
+        mysql[("MySQL 8.0<br/>account_db")]
+    end
+
+    client -->|HTTPS / REST| gw
+    gw -->|/api/v1/accounts/**| acc
+    gw -->|/api/v1/transactions/**| trx
+    gw -.->|token bucket| redis
+
+    trx -->|OpenFeign: deduct / credit| acc
+    fraud -->|OpenFeign: get balance| acc
+
+    trx <-->|events| kafka
+    fraud <-->|events| kafka
+    acc <-->|events| kafka
+    notif <-->|events| kafka
+
+    acc --> mysql
+    trx --> mysql
+    pay --> mysql
+    trx --> redis
+    fraud --> redis
+    pay --> redis
+
+    classDef svc fill:#E8F1FF,stroke:#2F6FEB,stroke-width:2px,color:#0B1F44
+    classDef gwc fill:#FFF4E5,stroke:#E8890C,stroke-width:2px,color:#3D2300
+    classDef inf fill:#EAF7EE,stroke:#2DA44E,stroke-width:2px,color:#0B2E17
+    class acc,trx,fraud,notif,pay svc
+    class gw gwc
+    class kafka,redis,mysql inf
