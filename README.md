@@ -120,19 +120,6 @@ Messages are keyed by `transactionId`, which keeps all events for one transactio
 | Maven (wrapper included) | 3.10.0 |
 | Lombok | managed by Spring Boot |
 
-## API
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/api/v1/accounts` | Create an account |
-| `GET` | `/api/v1/accounts/{accountNumber}` | Account details |
-| `GET` | `/api/v1/accounts/{accountNumber}/balance` | Balance |
-| `PUT` | `/api/v1/accounts/{accountNumber}/block` | Block an account |
-| `POST` | `/api/v1/transactions/transfer` | Start a transfer |
-| `POST` | `/api/v1/transactions/{transactionId}/verify?otp=` | Verify an OTP |
-| `GET` | `/api/v1/transactions/{transactionId}` | Transaction details |
-| `GET` | `/api/v1/transactions/account/{accountNumber}` | Transaction history |
-
 ## Getting started
 
 **Prerequisites:** JDK 17+, Docker with Docker Compose, Git. Maven is optional, because each service includes a Maven Wrapper.
