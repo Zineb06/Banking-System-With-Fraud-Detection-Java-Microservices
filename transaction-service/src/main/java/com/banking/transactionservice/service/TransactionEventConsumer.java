@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Service;
@@ -27,6 +28,8 @@ public class TransactionEventConsumer {
 
     private final KafkaTemplate<String, Object> kafkaTemplate;
 
+    private final TransactionService transactionService;
+
     private static final String TRANSACTION_OTP_GENERATED_TOPIC = "transaction.otp.generated";
 
     /**
@@ -37,6 +40,7 @@ public class TransactionEventConsumer {
      * 
      */
 
+    @KafkaListener(topics = "verification.required") // because we consumed this event from another service
     public void consumeVerificationRequiredEvent(@Payload Map<String, Object> payload) {
         try {
             String transactionId = (String) payload.get("transactionId");
@@ -80,6 +84,14 @@ public class TransactionEventConsumer {
             log.error("Error processing ... a verification is required : {}", e.getMessage());
         }
 
+    }
+
+    public void consumeFraudCheckCleanResult(@Payload Map<String, Object> payload) {
+        try {
+            String transactionId = (String) payload.get("transactionId");
+        } catch (Exception e) {
+            log.error("Error processing fraud check result : {}", e.getMessage());
+        }
     }
 
 }
