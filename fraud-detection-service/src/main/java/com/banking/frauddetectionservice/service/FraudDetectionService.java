@@ -44,7 +44,8 @@ public class FraudDetectionService {
         BigDecimal amount = new BigDecimal(payload.get("amount").toString());
 
         // fetch real balance from acc service (for fraud check)
-        BigDecimal senderBalance = accountServiceClient.getBalance(accountNumber);
+        // the transfer is already deducted, so add it back to get the balance before it
+        BigDecimal senderBalance = accountServiceClient.getBalance(accountNumber).add(amount);
 
         log.info("checking transaction : {} account : {} amount : {} balance : {}", transactionId, accountNumber,
                 amount, senderBalance);
@@ -65,6 +66,7 @@ public class FraudDetectionService {
             verificationEvent.put("reason", result.getReason());
 
             kafkaTemplate.send(VERIFICATION_REQUIRED_TOPIC, transactionId, verificationEvent);
+        } else {
             // transaction is clean :
             log.info("clean transaction.. ");
 

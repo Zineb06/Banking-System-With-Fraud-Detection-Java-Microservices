@@ -6,28 +6,24 @@ spring:
     username: root
     password: root
     driver-class-name: com.mysql.cj.jdbc.Driver
-jpa:
-  hibernate:
-    ddl-auto: update
-  show:sql: true
-  properties:
+  jpa:
     hibernate:
-    dialect: org.hibernate.dialect.MySQL8Dialect
-
-kafka:
-  bootstrap-servers: localhost:9092
-  producer:
-    key-serializer: org.apache.kafka.common.serialization.StringSerializer
-    value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      ddl-auto: update
+    show-sql: true
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
 
 server:
-  port: 8083
+  port: 8084
 
-#razorpay configuration
+#razorpay configuration : set the real values as environment variables, never in this file
 razorpay:
-  key-id: rzpk_xxxx
-  key-secret:
-  webhook-secret:
+  key-id: ${RAZORPAY_KEY_ID:rzpk_xxxx}
+  key-secret: ${RAZORPAY_KEY_SECRET:}
+  webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
 
 management:
   endpoints:
