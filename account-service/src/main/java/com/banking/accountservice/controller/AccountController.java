@@ -74,6 +74,7 @@ public class AccountController {
      * 2. transaction completed => credit the receiver
      */
 
+    @PutMapping("/{accountNumber}/credit")
     public ResponseEntity<String> creditBalance(@PathVariable String accountNumber, @RequestParam BigDecimal amount) {
         accountService.creditBalance(accountNumber, amount);
         return ResponseEntity.ok("balance credited successfully");

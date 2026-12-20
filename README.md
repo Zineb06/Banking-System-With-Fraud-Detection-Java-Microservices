@@ -135,7 +135,7 @@ docker compose up -d
 # 3. Run each service in its own terminal (account-service first)
 cd account-service && ./mvnw spring-boot:run          # Windows: mvnw.cmd spring-boot:run
 cd transaction-service && ./mvnw spring-boot:run
-cd fraud-detection-service && ./mvnw spring-boot:run -Dspring-boot.run.arguments=--server.port=8083
+cd fraud-detection-service && ./mvnw spring-boot:run
 cd notification-service && ./mvnw spring-boot:run
 cd api-gateway && ./mvnw spring-boot:run
 
@@ -152,16 +152,16 @@ curl -X POST localhost:8081/api/v1/accounts -H "Content-Type: application/json" 
   -d '{"accountHolderName":"Alice","email":"alice@example.com","phone":"0600000001","accountType":"SAVINGS","initialDeposit":1000}'
 
 curl -X POST localhost:8082/api/v1/transactions/transfer -H "Content-Type: application/json" \
-  -d '{"senderAccountNumber":"<ALICE>","receiverAccountNumber":"<BOB>","amount":900}'   # > 90% of balance → OTP
+  -d '{"senderAccountNumber":"<ALICE>","receiverAccountNumber":"<BOB>","amount":950}'   # > 90% of balance → OTP
 ```
 
 Stop everything with `docker compose down`.
 
 ## Roadmap
 
-- [ ] Gateway routes and `RequestRateLimiter` configuration (the IP `KeyResolver` bean already exists)
-- [ ] Wire the `fraud.check.clean` and `fraud.detected` listeners, and align the `transaction.completed` topic name
-- [ ] Missing REST mappings: `credit`, `verify`, and `POST` for `transfer`
+- [x] Gateway routes and `RequestRateLimiter` configuration
+- [x] Wire the `fraud.check.clean` and `fraud.detected` listeners, and align the `transaction.completed` topic name
+- [x] Missing REST mappings: `credit`, `verify`, and `POST` for `transfer`
 - [ ] Notification Service delivery (email/SMS) and Payment Service logic
 - [ ] Enforce the daily transaction limit
 - [ ] Tests with Testcontainers, OpenAPI documentation, Dockerfiles for every service

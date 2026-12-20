@@ -5,7 +5,6 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.Mapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -29,7 +28,7 @@ public class TransactionController {
 
     private final TransactionService transactionService;
 
-    @GetMapping("/transfer")
+    @PostMapping("/transfer")
     public ResponseEntity<TransactionResponse> transfer(@Valid @RequestBody TransferRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(transactionService.transfer(request));
     }
@@ -44,6 +43,7 @@ public class TransactionController {
         return ResponseEntity.ok(transactionService.getTransactionHistory(accountNumber));
     }
 
+    @PostMapping("/{transactionId}/verify")
     public ResponseEntity<TransactionResponse> verifyOTP(@PathVariable String transactionId, @RequestParam String otp) {
         return ResponseEntity.ok(transactionService.verifyOTP(transactionId, otp));
     }

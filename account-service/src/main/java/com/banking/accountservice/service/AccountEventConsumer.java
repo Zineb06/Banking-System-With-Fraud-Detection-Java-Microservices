@@ -28,7 +28,7 @@ public class AccountEventConsumer {
      *                trans completed => no fraud + credit receiver
      */
 
-    @KafkaListener(topics = "transaction_completed") // listen to transaction completed topic
+    @KafkaListener(topics = "transaction.completed") // listen to transaction completed topic
     public void consumeTransactionCompleted(@Payload Map<String, Object> payload) {
         try {
             String receiverAccount = (String) payload.get("receiverAccountNumber");
@@ -48,6 +48,7 @@ public class AccountEventConsumer {
      * @param payload the payload containing the account number of the fraudulent
      *                account
      */
+    @KafkaListener(topics = "fraud.detected")
     public void consumeFraudDetected(@Payload Map<String, Object> payload) {
         try {
             String accountNumber = (String) payload.get("accountNumber");

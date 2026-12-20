@@ -109,6 +109,11 @@ public class TransactionService {
                 .orElseThrow(() -> new RuntimeException(
                         "Transaction not found : " + transactionId));
 
+        // without this check, verifying a completed transaction would refund it
+        if (transaction.getStatus() != TransactionStatus.PENDING_VERIFICATION) {
+            throw new RuntimeException("Transaction is not waiting for verification : " + transactionId);
+        }
+
         String otpKey = "verification otp : " + transactionId;
         String storedOtp = redisTemplate.opsForValue().get(otpKey);
 
@@ -165,19 +170,18 @@ public class TransactionService {
     }
 
     private void blockAccountAndCompensate(Transaction transaction, String reason) {
+        // refund first : a blocked account can't be credited
+        compensateTransaction(transaction, reason);
+
         // publish fraud.detected => acount service will block account
         Map<String, Object> fraudEvent = new HashMap<>();
-        fraudEvent.put("accountNumber", transaction.getId());
+        fraudEvent.put("accountNumber", transaction.getSenderAccountNumber());
         fraudEvent.put("reason", reason);
         fraudEvent.put("transactionId", transaction.getId());
 
         kafkaTemplate.send(FRAUD_DETECTED_TOPIC, transaction.getSenderAccountNumber(), fraudEvent);
         log.warn("fraud.detected published .. acount : {} will be blocked, please contact your bank",
                 transaction.getSenderAccountNumber());
-
-        // saga compensation - refund sender :
-        compensateTransaction(transaction, reason);
-
     }
 
     private void completeTransaction(Transaction transaction) {
@@ -206,6 +210,7 @@ public class TransactionService {
             return;
         }
 
+        completeTransaction(transaction);
     }
 
     private TransactionResponse mapToResponse(Transaction transaction) {
