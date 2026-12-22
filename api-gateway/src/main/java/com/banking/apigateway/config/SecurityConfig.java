@@ -21,6 +21,8 @@ public class SecurityConfig {
         http
                 // no cookies or sessions: each request carries its own token, so CSRF does not apply
                 .csrf(csrf -> csrf.disable())
+                // browser preflights (OPTIONS) are answered before authentication, see CorsConfig
+                .cors(Customizer.withDefaults())
                 .authorizeExchange(exchange -> exchange
                         .pathMatchers("/actuator/health/**", "/actuator/info").permitAll()
                         // Razorpay has no Keycloak token: payment-service checks the webhook signature
