@@ -252,7 +252,7 @@ The Angular frontend lives in its own repository:
 git clone https://github.com/Zineb06/Banking-system-front-Angular.git
 cd Banking-system-front-Angular
 npm install
-npm run start:backend      # http://localhost:3000, signs in with Keycloak, calls the gateway on :8080
+npm start                  # http://localhost:3000, signs in with Keycloak, calls the gateway on :8080
 ```
 
 Sign in as `alice@example.com` or `admin@banking.local` with the passwords from your `.env`.
