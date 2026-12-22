@@ -34,6 +34,10 @@ public class Account {
     @Column(nullable = false)
     private String accountHolderName;
 
+    // Keycloak user id ("sub" claim) of the customer who owns this account
+    @Column(length = 64)
+    private String ownerId;
+
     @Column(nullable = false)
     private String email;
 

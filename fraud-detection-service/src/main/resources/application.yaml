@@ -1,12 +1,15 @@
 spring:
   application:
     name: fraud-detection-service
+  # secrets come from environment variables; when run with mvnw, from the .env file at the project root
+  config:
+    import: optional:file:../.env[.properties]
   data:
     redis:
-      host: localhost
+      host: ${REDIS_HOST:localhost}
       port: 6379
   kafka:
-    bootstrap-servers: localhost:9092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
       group-id: fraud-detection-service-group
       auto-offset-reset: earliest
@@ -19,16 +22,30 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+  # outgoing calls to account-service : this service's own token (client credentials)
+  security:
+    oauth2:
+      client:
+        registration:
+          keycloak:
+            provider: keycloak
+            client-id: fraud-detection-service
+            client-secret: ${FRAUD_SERVICE_CLIENT_SECRET:}
+            authorization-grant-type: client_credentials
+        provider:
+          keycloak:
+            token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/banking/protocol/openid-connect/token}
 
 server:
   port: 8083
 
 account:
   service:
-    url: http://localhost:8081
+    url: ${ACCOUNT_SERVICE_URL:http://localhost:8081}
 
 fraud:
-  max-transactions-per-minute: 5
+  # can be raised for a load test (one sender would otherwise be flagged after 5 transfers a minute)
+  max-transactions-per-minute: ${FRAUD_MAX_TRANSACTIONS_PER_MINUTE:5}
   suspicious-amount-multiplier: 5
   max-balance-percentage: 0.90
 

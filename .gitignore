@@ -1,0 +1,18 @@
+# secrets: never commit them (.env.example is the template to copy)
+.env
+.env.*
+!.env.example
+certs/
+*.pem
+*.key
+*.p12
+*.jks
+
+# build output and IDE files
+target/
+.idea/
+.vscode/
+*.iml
+
+# load test results
+load-test/results/

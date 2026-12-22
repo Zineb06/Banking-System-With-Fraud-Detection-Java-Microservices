@@ -8,20 +8,31 @@ import org.junit.jupiter.api.Test;
 import org.springframework.cloud.gateway.filter.ratelimit.KeyResolver;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
+import org.springframework.security.authentication.TestingAuthenticationToken;
 
 class RateLimiterConfigTest {
 
     private final KeyResolver keyResolver = new RateLimiterConfig().keyResolver();
 
     @Test
-    void clientIsIdentifiedByIpAddressOnly() {
-        assertThat(keyFor("192.168.1.10", 5000)).isEqualTo("192.168.1.10");
-        assertThat(keyFor("192.168.1.10", 6000)).isEqualTo("192.168.1.10");
-        assertThat(keyFor("192.168.1.11", 5000)).isEqualTo("192.168.1.11");
+    void loggedInUserIsIdentifiedByUserIdWhateverTheirIp() {
+        assertThat(keyFor("alice-id", "192.168.1.10")).isEqualTo("user:alice-id");
+        assertThat(keyFor("alice-id", "10.0.0.1")).isEqualTo("user:alice-id");
+        assertThat(keyFor("bob-id", "192.168.1.10")).isEqualTo("user:bob-id");
     }
 
-    private String keyFor(String ip, int port) {
-        return keyResolver.resolve(MockServerWebExchange.from(
-                MockServerHttpRequest.get("/").remoteAddress(new InetSocketAddress(ip, port)))).block();
+    @Test
+    void anonymousClientIsIdentifiedByIpAddressOnly() {
+        assertThat(keyFor(null, "192.168.1.10")).isEqualTo("ip:192.168.1.10");
+        assertThat(keyFor(null, "192.168.1.11")).isEqualTo("ip:192.168.1.11");
+    }
+
+    private String keyFor(String userId, String ip) {
+        MockServerHttpRequest request = MockServerHttpRequest.get("/")
+                .remoteAddress(new InetSocketAddress(ip, 5000)).build();
+        MockServerWebExchange exchange = userId == null
+                ? MockServerWebExchange.from(request)
+                : MockServerWebExchange.builder(request).principal(new TestingAuthenticationToken(userId, null)).build();
+        return keyResolver.resolve(exchange).block();
     }
 }

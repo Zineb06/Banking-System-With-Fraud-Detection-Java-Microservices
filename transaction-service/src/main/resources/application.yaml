@@ -1,21 +1,24 @@
 spring:
   application:
     name: transaction-service
+  # secrets come from environment variables; when run with mvnw, from the .env file at the project root
+  config:
+    import: optional:file:../.env[.properties]
   data:
     redis:
-      host: localhost
+      host: ${REDIS_HOST:localhost}
       port: 6379
   datasource:
-    url: jdbc:mysql://localhost:3306/account_db?createDatabaseIfNotExist=true
-    username: root
-    password: root
+    url: ${TRANSACTION_DB_URL:jdbc:mysql://localhost:3306/transaction_db?createDatabaseIfNotExist=true}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
   jpa:
     hibernate:
       ddl-auto: update
     show-sql: true
   kafka:
-    bootstrap-servers: localhost:9092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
       group-id: transaction-service-group
       auto-offset-reset: earliest
@@ -28,13 +31,32 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+  security:
+    oauth2:
+      # incoming requests : a JWT signed by Keycloak, issued for the banking-api audience
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/banking}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/banking/protocol/openid-connect/certs}
+          audiences: banking-api
+      # outgoing calls to account-service : this service's own token (client credentials)
+      client:
+        registration:
+          keycloak:
+            provider: keycloak
+            client-id: transaction-service
+            client-secret: ${TRANSACTION_SERVICE_CLIENT_SECRET:}
+            authorization-grant-type: client_credentials
+        provider:
+          keycloak:
+            token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/banking/protocol/openid-connect/token}
 
 server:
   port: 8082
 
 account:
   service:
-    url: http://localhost:8081
+    url: ${ACCOUNT_SERVICE_URL:http://localhost:8081}
 
 management:
   endpoints:

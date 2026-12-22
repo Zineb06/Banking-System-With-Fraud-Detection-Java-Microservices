@@ -20,6 +20,8 @@ public class AccountResponse {
 
     private String accountHolderName;
 
+    private String ownerId;
+
     private String email;
 
     private String phone;

@@ -1,5 +1,6 @@
 package com.banking.transactionservice.service;
 
+import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -10,6 +11,9 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Service;
 
+import com.banking.transactionservice.audit.AuditPublisher;
+import com.banking.transactionservice.client.AccountServiceClient;
+import com.banking.transactionservice.dto.AccountInfo;
 import com.banking.transactionservice.entity.Transaction;
 import com.banking.transactionservice.entity.TransactionStatus;
 import com.banking.transactionservice.repository.TransactionRepository;
@@ -22,6 +26,9 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class TransactionEventConsumer {
 
+    // unpredictable, unlike Math.random()
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
     private final TransactionRepository transactionRepository;
     private final RedisTemplate<String, String> redisTemplate;
     private static final long OTP_EXPIRATION_TIME = 5;
@@ -29,12 +36,14 @@ public class TransactionEventConsumer {
     private final KafkaTemplate<String, Object> kafkaTemplate;
 
     private final TransactionService transactionService;
+    private final AccountServiceClient accountServiceClient;
+    private final AuditPublisher auditPublisher;
 
     private static final String TRANSACTION_OTP_GENERATED_TOPIC = "transaction.otp.generated";
 
     /**
      * consume verfication required event from fraud detectn service
-     * generate OTP and ask user to verify
+     * generate OTP and ask user to verify (notification-service emails it)
      * 
      * @param payload
      * 
@@ -57,16 +66,20 @@ public class TransactionEventConsumer {
                 return;
             }
 
-            // generate 6 digit otp
-            String otp = String.format("%06d", (int) ((Math.random() * 900000) + 100000));
+            // where to send the OTP
+            AccountInfo account = accountServiceClient.getAccount(accountNumber);
+
+            // generate 6 digit otp (000000 - 999999)
+            String otp = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
 
             // Store otp in redis - expires in 5 min
-            String otpKey = "verification otp : " + transactionId;
+            String otpKey = TransactionService.OTP_KEY_PREFIX + transactionId;
             redisTemplate.opsForValue().set(otpKey, otp, OTP_EXPIRATION_TIME, TimeUnit.MINUTES);
 
             // update status as pending
             transaction.setStatus(TransactionStatus.PENDING_VERIFICATION);
             transactionRepository.save(transaction);
+            // never log the OTP itself
             log.info("OTP generated for transaction: {} ... expires in {} minutes",
                     transactionId, OTP_EXPIRATION_TIME);
 
@@ -74,11 +87,15 @@ public class TransactionEventConsumer {
             Map<String, Object> otpEvent = new HashMap<>();
             otpEvent.put("transactionId", transactionId);
             otpEvent.put("accountNumber", accountNumber);
+            otpEvent.put("email", account.getEmail());
+            otpEvent.put("accountHolderName", account.getAccountHolderName());
             otpEvent.put("otp", otp);
             otpEvent.put("reason", reason);
             otpEvent.put("amount", payload.get("amount"));
 
             kafkaTemplate.send(TRANSACTION_OTP_GENERATED_TOPIC, transactionId, otpEvent);
+            auditPublisher.publish("system:transaction-service", "OTP_GENERATED", "TRANSACTION", transactionId,
+                    "SUCCESS", Map.of("reason", String.valueOf(reason)));
 
         } catch (Exception e) {
             log.error("Error processing ... a verification is required : {}", e.getMessage());

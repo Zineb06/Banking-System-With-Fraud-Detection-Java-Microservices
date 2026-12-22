@@ -55,6 +55,10 @@ public class Transaction {
     @Column(length = 255)
     private String referenceNumber;
 
+    // Keycloak user id of the customer who started the transfer
+    @Column(length = 64)
+    private String initiatedBy;
+
     @CreationTimestamp
     private LocalDateTime createdAt;
 

@@ -10,7 +10,7 @@ import org.springframework.stereotype.Service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-// where we r going to consume 2 events : transaction completed event and fraud detection event
+// where we r going to consume 3 events : transaction completed, payment completed and fraud detection
 
 @Service // service layer class
 @Slf4j // enable logging in the class
@@ -38,6 +38,24 @@ public class AccountEventConsumer {
 
         } catch (Exception e) {
             log.error("error crediting account : {}", e.getMessage());
+        }
+    }
+
+    /**
+     * consume payment completed event from kafka (published by payment-service after a
+     * successful Razorpay payment) and add the paid amount to the account, once per payment
+     */
+    @KafkaListener(topics = "payment.completed")
+    public void consumePaymentCompleted(@Payload Map<String, Object> payload) {
+        try {
+            String paymentId = (String) payload.get("paymentId");
+            String accountNumber = (String) payload.get("accountNumber");
+            BigDecimal amount = new BigDecimal(payload.get("amount").toString());
+            log.info("payment {} completed, crediting account {} with {}", paymentId, accountNumber, amount);
+            accountService.creditFromPayment(paymentId, accountNumber, amount);
+
+        } catch (Exception e) {
+            log.error("error crediting the payment : {}", e.getMessage());
         }
     }
 

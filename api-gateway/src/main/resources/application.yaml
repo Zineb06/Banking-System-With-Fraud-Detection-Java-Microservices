@@ -1,10 +1,21 @@
 spring:
   application:
     name: api-gateway
+  # secrets come from environment variables; when run with mvnw, from the .env file at the project root
+  config:
+    import: optional:file:../.env[.properties]
   data:
     redis:
-      host: localhost
+      host: ${REDIS_HOST:localhost}
       port: 6379
+  # every request (except the Razorpay webhook) must carry a JWT signed by Keycloak for the banking-api audience
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/banking}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/banking/protocol/openid-connect/certs}
+          audiences: banking-api
   cloud:
     gateway:
       server:
@@ -18,8 +29,8 @@ spring:
               filters:
                 - name: RequestRateLimiter
                   args:
-                    redis-rate-limiter.replenishRate: 10
-                    redis-rate-limiter.burstCapacity: 20
+                    redis-rate-limiter.replenishRate: ${GATEWAY_RATE_LIMIT_PER_SECOND:10}
+                    redis-rate-limiter.burstCapacity: ${GATEWAY_RATE_LIMIT_BURST:20}
 
             #transaction service routes
             - id: transaction-service
@@ -29,8 +40,8 @@ spring:
               filters:
                 - name: RequestRateLimiter
                   args:
-                    redis-rate-limiter.replenishRate: 10
-                    redis-rate-limiter.burstCapacity: 20
+                    redis-rate-limiter.replenishRate: ${GATEWAY_RATE_LIMIT_PER_SECOND:10}
+                    redis-rate-limiter.burstCapacity: ${GATEWAY_RATE_LIMIT_BURST:20}
 
             #payment service routes
             - id: payment-service
@@ -40,8 +51,19 @@ spring:
               filters:
                 - name: RequestRateLimiter
                   args:
-                    redis-rate-limiter.replenishRate: 5
-                    redis-rate-limiter.burstCapacity: 20
+                    redis-rate-limiter.replenishRate: ${GATEWAY_PAYMENT_RATE_LIMIT_PER_SECOND:5}
+                    redis-rate-limiter.burstCapacity: ${GATEWAY_RATE_LIMIT_BURST:20}
+
+            #audit service routes (admins only, checked by audit-service)
+            - id: audit-service
+              uri: ${AUDIT_SERVICE_URL:http://localhost:8086}
+              predicates:
+                - Path=/api/v1/audit/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: ${GATEWAY_RATE_LIMIT_PER_SECOND:10}
+                    redis-rate-limiter.burstCapacity: ${GATEWAY_RATE_LIMIT_BURST:20}
 
 server:
   port: 8080

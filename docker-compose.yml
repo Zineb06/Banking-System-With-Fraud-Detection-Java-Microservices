@@ -1,13 +1,31 @@
-version: '3.8'
+# Secrets come from the .env file next to this one (copy .env.example to .env first).
+#
+#   docker compose up -d                  infrastructure only; run the services with mvnw
+#   docker compose --profile app up -d --build
+#                                         everything in Docker (build the jars first, see README)
+#
+# Infrastructure ports are bound to 127.0.0.1: reachable from this computer only, not from the network.
+# With the "app" profile, only the gateway (8080, or 8443 with HTTPS) is published.
+
+x-keycloak-urls: &keycloak-urls
+  # tokens are issued as http://localhost:8180 (what users see); containers fetch keys from keycloak:8080
+  KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/banking
+  KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/banking/protocol/openid-connect/certs
+  KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/banking/protocol/openid-connect/token
+
+x-common: &common
+  KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+  REDIS_HOST: redis
+  DB_USERNAME: ${DB_USERNAME:-root}
+  DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
 
 services:
-
 
   redis:
     image: redis:latest
     container_name: redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     networks:
       - banking-network
 
@@ -15,9 +33,9 @@ services:
     image: mysql:8.0
     container_name: mysql
     environment:
-      MYSQL_ROOT_PASSWORD: root
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
     ports:
-      - "3306:3306"
+      - "127.0.0.1:3306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     networks:
@@ -32,14 +50,13 @@ services:
     networks:
       - banking-network
 
-
   kafka:
     image: confluentinc/cp-kafka:7.4.0
     container_name: kafka
     depends_on:
       - zookeeper
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
@@ -51,8 +68,156 @@ services:
     networks:
       - banking-network
 
+  # login server: users, roles, tokens. Admin console: http://localhost:8180
+  # The realm (roles, clients, token lifetimes, demo users) is imported from keycloak/banking-realm.json
+  # at the first start only; after changing that file run  docker compose down -v  (deletes Keycloak's data).
+  # start-dev = development mode (HTTP, built-in database). Production: "start" with HTTPS and a real database.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8
+    container_name: keycloak
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in .env}
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      # placeholders used in banking-realm.json
+      TRANSACTION_SERVICE_CLIENT_SECRET: ${TRANSACTION_SERVICE_CLIENT_SECRET:?set it in .env}
+      FRAUD_SERVICE_CLIENT_SECRET: ${FRAUD_SERVICE_CLIENT_SECRET:?set it in .env}
+      PAYMENT_SERVICE_CLIENT_SECRET: ${PAYMENT_SERVICE_CLIENT_SECRET:?set it in .env}
+      DEMO_CUSTOMER_PASSWORD: ${DEMO_CUSTOMER_PASSWORD:?set it in .env}
+      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:?set it in .env}
+    ports:
+      - "127.0.0.1:8180:8080"
+    volumes:
+      - ./keycloak/banking-realm.json:/opt/keycloak/data/import/banking-realm.json:ro
+      - keycloak-data:/opt/keycloak/data
+    networks:
+      - banking-network
+
+  # catches every email (OTPs) instead of delivering it. Web page: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.35
+    container_name: mailpit
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+    networks:
+      - banking-network
+
+  # ---------- the services (profile "app") ----------
+  # every image uses the shared Dockerfile and the jar in <service>/target (run "mvnw package" first)
+
+  api-gateway:
+    profiles: [app]
+    build: { context: ./api-gateway, dockerfile: ../Dockerfile }
+    restart: on-failure
+    depends_on: [redis, keycloak]
+    environment:
+      <<: *keycloak-urls
+      REDIS_HOST: redis
+      ACCOUNT_SERVICE_URL: http://account-service:8081
+      TRANSACTION_SERVICE_URL: http://transaction-service:8082
+      PAYMENT_SERVICE_URL: http://payment-service:8084
+      AUDIT_SERVICE_URL: http://audit-service:8086
+      SPRING_PROFILES_ACTIVE: ${GATEWAY_PROFILES:-default}
+      SSL_CERTIFICATE: file:/app/certs/localhost.pem
+      SSL_PRIVATE_KEY: file:/app/certs/localhost-key.pem
+      GATEWAY_RATE_LIMIT_PER_SECOND: ${GATEWAY_RATE_LIMIT_PER_SECOND:-10}
+      GATEWAY_RATE_LIMIT_BURST: ${GATEWAY_RATE_LIMIT_BURST:-20}
+    volumes:
+      - ./certs:/app/certs:ro
+    ports:
+      - "8080:8080"
+      - "8443:8443"
+    networks:
+      - banking-network
+
+  account-service:
+    profiles: [app]
+    build: { context: ./account-service, dockerfile: ../Dockerfile }
+    restart: on-failure
+    depends_on: [mysql, kafka, keycloak]
+    environment:
+      <<: [*common, *keycloak-urls]
+      ACCOUNT_DB_URL: jdbc:mysql://mysql:3306/account_db?createDatabaseIfNotExist=true
+    networks:
+      - banking-network
+
+  transaction-service:
+    profiles: [app]
+    build: { context: ./transaction-service, dockerfile: ../Dockerfile }
+    restart: on-failure
+    depends_on: [mysql, kafka, redis, keycloak]
+    environment:
+      <<: [*common, *keycloak-urls]
+      TRANSACTION_DB_URL: jdbc:mysql://mysql:3306/transaction_db?createDatabaseIfNotExist=true
+      ACCOUNT_SERVICE_URL: http://account-service:8081
+      TRANSACTION_SERVICE_CLIENT_SECRET: ${TRANSACTION_SERVICE_CLIENT_SECRET}
+    networks:
+      - banking-network
+
+  fraud-detection-service:
+    profiles: [app]
+    build: { context: ./fraud-detection-service, dockerfile: ../Dockerfile }
+    restart: on-failure
+    depends_on: [kafka, redis, keycloak]
+    environment:
+      <<: [*common, *keycloak-urls]
+      ACCOUNT_SERVICE_URL: http://account-service:8081
+      FRAUD_SERVICE_CLIENT_SECRET: ${FRAUD_SERVICE_CLIENT_SECRET}
+      FRAUD_MAX_TRANSACTIONS_PER_MINUTE: ${FRAUD_MAX_TRANSACTIONS_PER_MINUTE:-5}
+    networks:
+      - banking-network
+
+  notification-service:
+    profiles: [app]
+    build: { context: ./notification-service, dockerfile: ../Dockerfile }
+    restart: on-failure
+    depends_on: [kafka, mailpit]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-false}
+      MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:-false}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@banking.local}
+    networks:
+      - banking-network
+
+  payment-service:
+    profiles: [app]
+    build: { context: ./payment-service, dockerfile: ../Dockerfile }
+    restart: on-failure
+    depends_on: [mysql, kafka, keycloak]
+    environment:
+      <<: [*common, *keycloak-urls]
+      PAYMENT_DB_URL: jdbc:mysql://mysql:3306/payment_db?createDatabaseIfNotExist=true
+      ACCOUNT_SERVICE_URL: http://account-service:8081
+      PAYMENT_SERVICE_CLIENT_SECRET: ${PAYMENT_SERVICE_CLIENT_SECRET}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-rzpk_xxxx}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+    networks:
+      - banking-network
+
+  audit-service:
+    profiles: [app]
+    build: { context: ./audit-service, dockerfile: ../Dockerfile }
+    restart: on-failure
+    depends_on: [mysql, kafka, keycloak]
+    environment:
+      <<: [*common, *keycloak-urls]
+      AUDIT_DB_URL: jdbc:mysql://mysql:3306/audit_db?createDatabaseIfNotExist=true
+    networks:
+      - banking-network
+
 volumes:
   mysql-data:
+  keycloak-data:
 
 networks:
   banking-network:

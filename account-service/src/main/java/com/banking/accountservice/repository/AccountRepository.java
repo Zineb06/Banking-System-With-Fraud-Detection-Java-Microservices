@@ -1,5 +1,6 @@
 package com.banking.accountservice.repository;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -11,5 +12,7 @@ public interface AccountRepository extends JpaRepository<Account, String> {
     boolean existsByAccountNumber(String accountNumber);
 
     Optional<Account> findByAccountNumber(String accountNumber);
+
+    List<Account> findByOwnerIdOrderByCreatedAtAsc(String ownerId);
 
 }

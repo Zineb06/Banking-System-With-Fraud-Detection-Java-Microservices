@@ -22,6 +22,9 @@ import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 
+import com.banking.transactionservice.audit.AuditPublisher;
+import com.banking.transactionservice.client.AccountServiceClient;
+import com.banking.transactionservice.dto.AccountInfo;
 import com.banking.transactionservice.entity.Transaction;
 import com.banking.transactionservice.entity.TransactionStatus;
 import com.banking.transactionservice.repository.TransactionRepository;
@@ -42,14 +45,19 @@ class TransactionEventConsumerTest {
     private KafkaTemplate<String, Object> kafkaTemplate;
     @Mock
     private TransactionService transactionService;
+    @Mock
+    private AccountServiceClient accountServiceClient;
+    @Mock
+    private AuditPublisher auditPublisher;
 
     @InjectMocks
     private TransactionEventConsumer consumer;
 
     @Test
-    void suspiciousTransactionGetsSixDigitOtpForFiveMinutes() {
+    void suspiciousTransactionGetsSixDigitOtpForFiveMinutesSentToTheAccountEmail() {
         Transaction transaction = existingTransaction(TransactionStatus.PROCESSING);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(accountServiceClient.getAccount("111")).thenReturn(new AccountInfo("111", "alice-id", "Alice", "alice@example.com"));
 
         consumer.consumeVerificationRequiredEvent(PAYLOAD);
 
@@ -60,7 +68,8 @@ class TransactionEventConsumerTest {
         verify(transactionRepository).save(transaction);
         verify(kafkaTemplate).send("transaction.otp.generated", "tx-1", Map.of(
                 "transactionId", "tx-1", "accountNumber", "111", "amount", 900,
-                "reason", "too large", "otp", otp.getValue()));
+                "reason", "too large", "otp", otp.getValue(),
+                "email", "alice@example.com", "accountHolderName", "Alice"));
     }
 
     @Test
@@ -69,6 +78,16 @@ class TransactionEventConsumerTest {
 
         consumer.consumeVerificationRequiredEvent(PAYLOAD);
 
+        verifyNoInteractions(redisTemplate, kafkaTemplate);
+    }
+
+    @Test
+    void noOtpIsCreatedWhenTheEmailCannotBeFound() {
+        Transaction transaction = existingTransaction(TransactionStatus.PROCESSING);
+        when(accountServiceClient.getAccount("111")).thenThrow(new RuntimeException("account-service down"));
+
+        assertThatCode(() -> consumer.consumeVerificationRequiredEvent(PAYLOAD)).doesNotThrowAnyException();
+        assertThat(transaction.getStatus()).isEqualTo(TransactionStatus.PROCESSING);
         verifyNoInteractions(redisTemplate, kafkaTemplate);
     }
 
