@@ -44,7 +44,8 @@ import reactor.core.publisher.Mono;
  */
 // the limits are pinned to their defaults, so load-test values in a local .env can't change the result
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
-        "GATEWAY_RATE_LIMIT_PER_SECOND=10", "GATEWAY_RATE_LIMIT_BURST=20", "GATEWAY_PAYMENT_RATE_LIMIT_PER_SECOND=5" })
+        "GATEWAY_RATE_LIMIT_PER_SECOND=10", "GATEWAY_RATE_LIMIT_BURST=20", "GATEWAY_PAYMENT_RATE_LIMIT_PER_SECOND=5",
+        "CORS_ALLOWED_ORIGINS=http://localhost:3000, https://*.vercel.app" })
 class GatewayRoutesTest {
 
     private static final HttpServer ACCOUNT = fakeService("account-service");
@@ -137,11 +138,62 @@ class GatewayRoutesTest {
         assertThat(send("GET", "/actuator/health", null).statusCode()).isNotIn(401, 403);
     }
 
-    private HttpResponse<String> send(String method, String path, String token) throws Exception {
+    // ---------------------------------------------------------------- CORS (web frontend)
+
+    @ParameterizedTest
+    @ValueSource(strings = { "http://localhost:3000", "https://banking-front.vercel.app" })
+    void preflightFromTheFrontendIsAllowedWithoutAToken(String origin) throws Exception {
+        HttpResponse<String> response = preflight("/api/v1/transactions/transfer", origin, "POST");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Access-Control-Allow-Origin")).hasValue(origin);
+        assertThat(response.headers().firstValue("Access-Control-Allow-Methods").orElse("")).contains("POST");
+        assertThat(response.headers().firstValue("Access-Control-Allow-Headers").orElse("").toLowerCase())
+                .contains("authorization");
+        // tokens are sent in a header, never as cookies
+        assertThat(response.headers().firstValue("Access-Control-Allow-Credentials")).isEmpty();
+    }
+
+    @Test
+    void preflightFromAnUnknownOriginIsRejected() throws Exception {
+        HttpResponse<String> response = preflight("/api/v1/accounts/mine", "https://evil.example.com", "GET");
+
+        assertThat(response.statusCode()).isEqualTo(403);
+        assertThat(response.headers().firstValue("Access-Control-Allow-Origin")).isEmpty();
+    }
+
+    @Test
+    void requestFromTheFrontendGetsTheAllowOriginHeaderOnce() throws Exception {
+        HttpResponse<String> response = send("GET", "/api/v1/accounts/mine", "good-token",
+                "Origin", "http://localhost:3000");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().allValues("Access-Control-Allow-Origin")).containsExactly("http://localhost:3000");
+    }
+
+    @Test
+    void corsDoesNotBypassAuthentication() throws Exception {
+        HttpResponse<String> response = send("GET", "/api/v1/accounts/mine", null, "Origin", "http://localhost:3000");
+
+        assertThat(response.statusCode()).isEqualTo(401);
+    }
+
+    private HttpResponse<String> preflight(String path, String origin, String method) throws Exception {
+        return send("OPTIONS", path, null,
+                "Origin", origin,
+                "Access-Control-Request-Method", method,
+                "Access-Control-Request-Headers", "authorization,content-type");
+    }
+
+    private HttpResponse<String> send(String method, String path, String token, String... headers)
+            throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + gatewayPort + path))
                 .method(method, HttpRequest.BodyPublishers.noBody());
         if (token != null) {
             request.header("Authorization", "Bearer " + token);
+        }
+        for (int i = 0; i < headers.length; i += 2) {
+            request.header(headers[i], headers[i + 1]);
         }
         return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
