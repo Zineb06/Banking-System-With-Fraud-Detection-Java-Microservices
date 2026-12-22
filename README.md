@@ -242,6 +242,29 @@ curl -X POST "localhost:8080/api/v1/transactions/<TRANSACTION_ID>/verify?otp=<OT
 
 The token expires after 5 minutes: log in again to get a new one. Stop everything with `docker compose down`.
 
+### Web frontend
+
+The Angular frontend lives in its own repository:
+[Banking-system-front-Angular](https://github.com/Zineb06/Banking-system-front-Angular).
+
+```bash
+# with the backend running (steps 1 to 5 above)
+git clone https://github.com/Zineb06/Banking-system-front-Angular.git
+cd Banking-system-front-Angular
+npm install
+npm run start:backend      # http://localhost:3000, signs in with Keycloak, calls the gateway on :8080
+```
+
+Sign in as `alice@example.com` or `admin@banking.local` with the passwords from your `.env`.
+
+- **Sign-in**: the `banking-app` Keycloak client accepts `http://localhost:3000/*` as a redirect URI (PKCE S256).
+- **API calls**: the gateway answers browsers only from the origins in `CORS_ALLOWED_ORIGINS`
+  (default `http://localhost:3000,http://localhost:5173`). CORS is handled by the gateway alone;
+  the services behind it have none.
+- **Deploying the frontend elsewhere** (e.g. Vercel): add its URL to `CORS_ALLOWED_ORIGINS`, and to the
+  redirect URIs and web origins of the `banking-app` client in the Keycloak admin console. The backend
+  itself must then be reachable over HTTPS from the internet.
+
 ### HTTPS
 
 The gateway, the only entry point, can serve HTTPS on port 8443 (HSTS header included):
