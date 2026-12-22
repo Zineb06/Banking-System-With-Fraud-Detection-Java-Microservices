@@ -53,6 +53,8 @@ services:
   kafka:
     image: confluentinc/cp-kafka:7.4.0
     container_name: kafka
+    # gives up if ZooKeeper is not up within ~40 s (slow machines, first start): try again
+    restart: on-failure
     depends_on:
       - zookeeper
     ports:
@@ -65,6 +67,10 @@ services:
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      # generous ZooKeeper timeouts: the 18 s default makes Kafka exit on slow or busy machines
+      KAFKA_CUB_ZK_TIMEOUT: 120
+      KAFKA_ZOOKEEPER_CONNECTION_TIMEOUT_MS: 60000
+      KAFKA_ZOOKEEPER_SESSION_TIMEOUT_MS: 60000
     networks:
       - banking-network
 
