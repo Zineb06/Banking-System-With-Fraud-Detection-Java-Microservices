@@ -7,8 +7,11 @@ import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
+import com.banking.paymentservice.audit.AuditPublisher;
+import com.banking.paymentservice.client.AccountClient;
 import com.banking.paymentservice.dto.CreatePaymentRequest;
 import com.banking.paymentservice.dto.PaymentOrderResponse;
 import com.banking.paymentservice.repository.PaymentRepository;
@@ -30,6 +33,8 @@ import com.razorpay.RazorpayException;
 public class PaymentService {
 
     private final PaymentRepository paymentRepository;
+    private final AccountClient accountClient;
+    private final AuditPublisher auditPublisher;
 
     @Value("${razorpay.key-id}")
     private String keyId;
@@ -54,17 +59,27 @@ public class PaymentService {
      * 6 razorpay calls webhook endpoint with payment status
      * 
      * @param request
+     * @param userId Keycloak user id of the logged-in customer: must own the account
      * @return
      * @throws RazorpayException
      */
 
-    public PaymentOrderResponse createPaymentOrder(CreatePaymentRequest request) throws RazorpayException {
+    public PaymentOrderResponse createPaymentOrder(CreatePaymentRequest request, String userId)
+            throws RazorpayException {
         // Implement the logic to create a payment order using Razorpay API
         // Save the order details in the database
         // Return the order details to the frontend
 
         log.info("creating payment order for account: {} amount : {}",
                 request.getAccountNumber(), request.getAmount());
+
+        // you can only pay into your own account
+        String ownerId = accountClient.ownerOf(request.getAccountNumber());
+        if (userId == null || !userId.equals(ownerId)) {
+            auditPublisher.publish(userId, "PAYMENT_ORDER_CREATED", "ACCOUNT", request.getAccountNumber(), "DENIED",
+                    Map.of("reason", "account is not owned by the caller"));
+            throw new AccessDeniedException("you can only pay into your own account");
+        }
 
         RazorpayClient razorpayClient = new RazorpayClient(keyId, keySecret);
 
@@ -86,12 +101,15 @@ public class PaymentService {
         Payment payment = new Payment();
         payment.setRazorpayOrderId(razorpayOrder.get("id").toString());
         payment.setAccountNumber(request.getAccountNumber());
+        payment.setInitiatedBy(userId);
         payment.setAmount(request.getAmount());
         payment.setCurrency("EUR");
         payment.setStatus(PaymentStatus.CREATED);
         payment.setDescription(request.getDescription());
 
         Payment savedPayment = paymentRepository.save(payment);
+        auditPublisher.publish(userId, "PAYMENT_ORDER_CREATED", "PAYMENT", savedPayment.getId(), "SUCCESS",
+                Map.of("accountNumber", request.getAccountNumber(), "amount", request.getAmount().toPlainString()));
 
         return new PaymentOrderResponse(
                 savedPayment.getId(),
@@ -104,7 +122,7 @@ public class PaymentService {
     }
 
     public void handleWebhook(Map<String, Object> payload) {
-        log.info("Received Razorpay webhook payload: {}", payload);
+        log.info("Received Razorpay webhook event: {}", payload.get("event"));
 
         String event = (String) payload.get("event");
 
@@ -117,7 +135,6 @@ public class PaymentService {
     }
 
     private void handlePaymentSuccess(Map<String, Object> payload) {
-        // TODO Auto-generated method stub
         try {
             Map<String, Object> paymentData = extractPaymentData(payload);
             String orderId = (String) paymentData.get("order_id");
@@ -125,6 +142,12 @@ public class PaymentService {
 
             Payment payment = paymentRepository.findByRazorpayOrderId(orderId)
                     .orElseThrow(() -> new RuntimeException("Payment not found for orderId: " + orderId));
+
+            // Razorpay retries webhooks: a payment already completed is not completed (and credited) twice
+            if (payment.getStatus() == PaymentStatus.COMPLETED) {
+                log.info("payment {} already completed, ignoring the repeated webhook", payment.getId());
+                return;
+            }
 
             payment.setRazorpayPaymentId(paymentId);
             payment.setStatus(PaymentStatus.COMPLETED);
@@ -138,6 +161,8 @@ public class PaymentService {
             event.put("razorpayPaymentId", paymentId);
 
             kafkaTemplate.send(PAYMENT_COMPLETED_TOPIC, payment.getId(), event);
+            auditPublisher.publish("razorpay", "PAYMENT_COMPLETED", "PAYMENT", payment.getId(), "SUCCESS",
+                    Map.of("razorpayPaymentId", String.valueOf(paymentId)));
             log.info("payment completed : {} ", payment.getId());
 
         } catch (Exception e) {
@@ -153,6 +178,12 @@ public class PaymentService {
             Payment payment = paymentRepository.findByRazorpayOrderId(orderId)
                     .orElseThrow(() -> new RuntimeException("Payment not found for orderId: " + orderId));
 
+            // a late "failed" webhook must not undo a payment that already succeeded
+            if (payment.getStatus() == PaymentStatus.COMPLETED || payment.getStatus() == PaymentStatus.FAILED) {
+                log.info("payment {} already {}, ignoring the failed webhook", payment.getId(), payment.getStatus());
+                return;
+            }
+
             payment.setStatus(PaymentStatus.FAILED);
             payment.setFailureReason("payment failed via Razorpay");
             paymentRepository.save(payment);
@@ -165,6 +196,7 @@ public class PaymentService {
             event.put("reason", "payment failed via Razorpay");
 
             kafkaTemplate.send(PAYMENT_FAILED_TOPIC, payment.getId(), event);
+            auditPublisher.publish("razorpay", "PAYMENT_FAILED", "PAYMENT", payment.getId(), "FAILURE", null);
             log.info("payment failed : {} ", payment.getId());
 
         } catch (Exception e) {

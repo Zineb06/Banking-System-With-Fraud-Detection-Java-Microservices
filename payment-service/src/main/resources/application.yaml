@@ -1,25 +1,54 @@
 spring:
   application:
     name: payment-service
+  # secrets come from environment variables; when run with mvnw, from the .env file at the project root
+  config:
+    import: optional:file:../.env[.properties]
   datasource:
-    url: jdbc:mysql://localhost:3306/payment_db?createDatabaseIfNotExist=true
-    username: root
-    password: root
+    url: ${PAYMENT_DB_URL:jdbc:mysql://localhost:3306/payment_db?createDatabaseIfNotExist=true}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
   jpa:
     hibernate:
       ddl-auto: update
     show-sql: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
   kafka:
-    bootstrap-servers: localhost:9092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+  security:
+    oauth2:
+      # incoming requests : a JWT signed by Keycloak, issued for the banking-api audience
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/banking}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/banking/protocol/openid-connect/certs}
+          audiences: banking-api
+      # outgoing calls to account-service : this service's own token (client credentials)
+      client:
+        registration:
+          keycloak:
+            provider: keycloak
+            client-id: payment-service
+            client-secret: ${PAYMENT_SERVICE_CLIENT_SECRET:}
+            authorization-grant-type: client_credentials
+        provider:
+          keycloak:
+            token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/banking/protocol/openid-connect/token}
 
 server:
   port: 8084
 
-#razorpay configuration : set the real values as environment variables, never in this file
+account:
+  service:
+    url: ${ACCOUNT_SERVICE_URL:http://localhost:8081}
+
+# razorpay configuration : the real values come from .env / environment variables, never from this file
 razorpay:
   key-id: ${RAZORPAY_KEY_ID:rzpk_xxxx}
   key-secret: ${RAZORPAY_KEY_SECRET:}

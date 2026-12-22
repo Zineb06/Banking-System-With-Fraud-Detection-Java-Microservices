@@ -16,6 +16,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # fails if a secret file (.env, private key, keystore) was committed by mistake
+  no-secret-files:
+    name: No secret files committed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Look for .env and key files
+        run: |
+          found=$(git ls-files | grep -E '(^|/)\.env(\..*)?$|\.(pem|key|p12|jks)$' | grep -v '\.env\.example$' || true)
+          if [ -n "$found" ]; then
+            echo "::error::secret files are committed, remove them and change the secrets they contain:"
+            echo "$found"
+            exit 1
+          fi
+          echo "no secret files found"
+
   # compile, test and package each service
   test:
     name: Test ${{ matrix.service }}
@@ -27,6 +45,7 @@ jobs:
         service:
           - account-service
           - api-gateway
+          - audit-service
           - fraud-detection-service
           - notification-service
           - payment-service
@@ -78,6 +97,7 @@ jobs:
         service:
           - account-service
           - api-gateway
+          - audit-service
           - fraud-detection-service
           - notification-service
           - payment-service

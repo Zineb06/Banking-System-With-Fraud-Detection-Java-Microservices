@@ -35,6 +35,10 @@ public class Payment {
     @Column(nullable = false)
     private String accountNumber;
 
+    // Keycloak user id of the customer who created the order
+    @Column(length = 64)
+    private String initiatedBy;
+
     @Column(nullable = false, precision = 15, scale = 2)
     private BigDecimal amount;
 

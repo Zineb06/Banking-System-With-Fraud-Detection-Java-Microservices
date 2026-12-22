@@ -1,0 +1,16 @@
+# HTTPS for the gateway, the only entry point of the system.
+# Start with the "https" profile:  SPRING_PROFILES_ACTIVE=https  (see README, "HTTPS")
+# The certificate files are created with mkcert and are never committed (certs/ is in .gitignore).
+server:
+  port: ${GATEWAY_HTTPS_PORT:8443}
+  ssl:
+    bundle: gateway
+
+spring:
+  ssl:
+    bundle:
+      pem:
+        gateway:
+          keystore:
+            certificate: ${SSL_CERTIFICATE:file:../certs/localhost.pem}
+            private-key: ${SSL_PRIVATE_KEY:file:../certs/localhost-key.pem}

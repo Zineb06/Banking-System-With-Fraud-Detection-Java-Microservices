@@ -48,6 +48,27 @@ class AccountEventConsumerTest {
     }
 
     @Test
+    void completedPaymentCreditsTheAccount() {
+        consumer.consumePaymentCompleted(Map.of("paymentId", "pay-1", "accountNumber", "111", "amount", 250));
+
+        verify(accountService).creditFromPayment("pay-1", "111", new BigDecimal("250"));
+    }
+
+    @Test
+    void paymentCreditFailureDoesNotEscapeTheListener() {
+        doThrow(new RuntimeException("account not active")).when(accountService)
+                .creditFromPayment(any(), any(), any());
+
+        assertThatCode(() -> consumer.consumePaymentCompleted(
+                Map.of("paymentId", "pay-1", "accountNumber", "111", "amount", 250))).doesNotThrowAnyException();
+    }
+
+    @Test
+    void listensToThePaymentCompletedTopic() throws Exception {
+        assertThat(listenerOf("consumePaymentCompleted").topics()).contains("payment.completed");
+    }
+
+    @Test
     void listensToTheCompletedTopic() throws Exception {
         assertThat(listenerOf("consumeTransactionCompleted").topics()).contains("transaction.completed");
     }
