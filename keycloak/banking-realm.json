@@ -331,6 +331,24 @@
       ]
     },
     {
+      "username": "loadtest@banking.local",
+      "email": "loadtest@banking.local",
+      "firstName": "Load",
+      "lastName": "Test",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${LOADTEST_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "CUSTOMER"
+      ]
+    },
+    {
       "username": "service-account-transaction-service",
       "enabled": true,
       "serviceAccountClientId": "transaction-service",

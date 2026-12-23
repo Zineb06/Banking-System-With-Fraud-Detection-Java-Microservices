@@ -1,6 +1,9 @@
 // Load test: how many transfers per second the system accepts, and how fast (see README, "Load test").
 //
-//   k6 run -e K6_PASSWORD=<DEMO_CUSTOMER_PASSWORD> load-test/transfer-load-test.js
+//   k6 run -e K6_PASSWORD=<LOADTEST_PASSWORD> load-test/transfer-load-test.js
+//
+// It signs in as loadtest@banking.local, a user kept for tests: never as a demo user, so the
+// accounts and transfers it creates do not show up in Alice's (or anyone's) dashboard.
 //
 // Options (-e NAME=value): GATEWAY_URL, KEYCLOAK_URL, K6_USERNAME, K6_PASSWORD, ACCOUNTS, MAX_RATE
 // Before running, raise the limits meant for real users (in .env, then restart):
@@ -11,7 +14,7 @@ import { Counter } from 'k6/metrics';
 
 const GATEWAY = __ENV.GATEWAY_URL || 'http://localhost:8080';
 const TOKEN_URL = `${__ENV.KEYCLOAK_URL || 'http://localhost:8180'}/realms/banking/protocol/openid-connect/token`;
-const USERNAME = __ENV.K6_USERNAME || 'alice@example.com';
+const USERNAME = __ENV.K6_USERNAME || 'loadtest@banking.local';
 const PASSWORD = __ENV.K6_PASSWORD;
 const ACCOUNTS = Number(__ENV.ACCOUNTS || 50);
 const MAX_RATE = Number(__ENV.MAX_RATE || 400);
@@ -65,7 +68,7 @@ function authHeaders(token) {
 // runs once: creates the sender/receiver accounts, all owned by the test user
 export function setup() {
   if (!PASSWORD) {
-    fail('set the password of the test user: k6 run -e K6_PASSWORD=... load-test/transfer-load-test.js');
+    fail('set the password of the load-test user (LOADTEST_PASSWORD in .env): k6 run -e K6_PASSWORD=... load-test/transfer-load-test.js');
   }
   const session = login();
   const token = session.value;

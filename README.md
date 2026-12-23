@@ -285,10 +285,12 @@ cd api-gateway && SPRING_PROFILES_ACTIVE=https ./mvnw spring-boot:run     # http
 
 [`load-test/transfer-load-test.js`](load-test/transfer-load-test.js) is a [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) test. It creates 50 accounts, then sends transfers at a rising rate (50 → 100 → 200 → 400 per second, 5 minutes in total). The run passes only with under 1% errors and 95% of transfers answered within 500 ms.
 
-1. Raise the limits meant for real users: uncomment the "Load test only" lines of `.env`, then restart the services.
+The test signs in as `loadtest@banking.local`, a user kept for tests, so its accounts and transfers never appear in a demo user's dashboard.
+
+1. Raise the limits meant for real users: uncomment the "Load test only" lines of `.env`, then restart the services. Comment them out again afterwards.
 2. Run it, ideally on a quiet machine, with everything in Docker:
    ```bash
-   k6 run -e K6_PASSWORD=<DEMO_CUSTOMER_PASSWORD> load-test/transfer-load-test.js
+   k6 run -e K6_PASSWORD=<LOADTEST_PASSWORD> load-test/transfer-load-test.js
    # higher target: -e MAX_RATE=800
    ```
 3. Read the results: `http_reqs` / `transfers_accepted` give the accepted transfers per second, and `http_req_duration{name:transfer}` the latency (p95, p99).
@@ -302,6 +304,12 @@ cd api-gateway && SPRING_PROFILES_ACTIVE=https ./mvnw spring-boot:run     # http
 Write down the machine (CPU, RAM) with the numbers: they only mean something together.
 
 ### Local data
+
+**Users added to the realm file later.** Keycloak imports [`keycloak/banking-realm.json`](keycloak/banking-realm.json) only at its first start. To add the users your installation does not have yet (for example `loadtest@banking.local`), without `docker compose down -v` and without touching existing users or passwords:
+
+```bash
+node scripts/keycloak-add-users.mjs    # uses KEYCLOAK_ADMIN_PASSWORD and the users' passwords from .env
+```
 
 Scripts in [`scripts/`](scripts) work on the databases of the running Docker stack (they need Node.js 18+ and Docker). They read the MySQL password inside the container and never print a secret.
 
