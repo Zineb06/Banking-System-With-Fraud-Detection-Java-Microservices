@@ -65,6 +65,7 @@ class KeycloakLoginTest {
             .withEnv("FRAUD_SERVICE_CLIENT_SECRET", "fraud-test-secret")
             .withEnv("PAYMENT_SERVICE_CLIENT_SECRET", "payment-test-secret")
             .withEnv("DEMO_CUSTOMER_PASSWORD", CUSTOMER_PASSWORD)
+            .withEnv("DEMO_BOB_PASSWORD", "Bob-Martin-Test-Pass-1")
             .withEnv("DEMO_ADMIN_PASSWORD", ADMIN_PASSWORD)
             .withEnv("LOADTEST_PASSWORD", LOADTEST_PASSWORD)
             .withCopyFileToContainer(MountableFile.forHostPath("../keycloak/banking-realm.json"),
