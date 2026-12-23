@@ -16,3 +16,7 @@ target/
 
 # load test results
 load-test/results/
+
+# database backups made by scripts/backup-databases.mjs
+backups/
+*.sql.gz

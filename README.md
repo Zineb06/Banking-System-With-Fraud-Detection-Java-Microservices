@@ -301,6 +301,21 @@ cd api-gateway && SPRING_PROFILES_ACTIVE=https ./mvnw spring-boot:run     # http
 
 Write down the machine (CPU, RAM) with the numbers: they only mean something together.
 
+### Local data
+
+Scripts in [`scripts/`](scripts) work on the databases of the running Docker stack (they need Node.js 18+ and Docker). They read the MySQL password inside the container and never print a secret.
+
+```bash
+# back up account_db, transaction_db, payment_db and audit_db into backups/ (git-ignored)
+node scripts/backup-databases.mjs
+
+# remove what tests left behind (smoke-test, load-test and end-to-end accounts, their transfers and audit events)
+node scripts/cleanup-test-data.mjs          # shows what would be deleted
+node scripts/cleanup-test-data.mjs --yes    # backs up first, then deletes
+```
+
+Restore a backup: `docker exec -i mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot' < backups/<file>.sql`
+
 ## Roadmap
 
 - [x] Gateway routes and `RequestRateLimiter` configuration
