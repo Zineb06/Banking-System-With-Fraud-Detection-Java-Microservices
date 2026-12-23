@@ -324,6 +324,23 @@ node scripts/cleanup-test-data.mjs --yes    # backs up first, then deletes
 
 Restore a backup: `docker exec -i mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot' < backups/<file>.sql`
 
+**Demo data.** A realistic dataset for the frontend or a demo: three months of everyday banking between two flatmates.
+
+```bash
+node scripts/keycloak-add-users.mjs      # once, if your Keycloak predates bob.martin@example.com
+node scripts/seed-demo-data.mjs          # creates the demo data; does nothing if it is already there
+node scripts/seed-demo-data.mjs --reset  # backs up, removes the demo data only, creates it again
+```
+
+| Customer | Sign in as (password in `.env`) | Accounts |
+|---|---|---|
+| Alice Demo | `alice@example.com` (`DEMO_CUSTOMER_PASSWORD`) | current account (about 2,700), savings account (19,400) |
+| Bob Martin | `bob.martin@example.com` (`DEMO_BOB_PASSWORD`) | current account (about 5,150) |
+
+It sends 20 everyday transfers from late September to December (rent share, groceries, utilities, a monthly move to savings, a birthday and a Christmas present, refunds from Bob) and one large transfer from the savings account that the fraud check flagged: the OTP was never entered, so it expired and the money was refunded (status `FLAGGED`). The admin (`admin@banking.local`) sees the whole story in the audit log.
+
+Everything goes through the gateway with real Keycloak tokens, so balances, Kafka events, the fraud saga and the audit trail are consistent; afterwards the dates are moved back with SQL. The transfers are paced and ordered to stay below the fraud rules (velocity, amount compared with the running average, share of the balance), and the script checks its plan against those rules before sending anything. It takes about five minutes.
+
 ## Roadmap
 
 - [x] Gateway routes and `RequestRateLimiter` configuration
