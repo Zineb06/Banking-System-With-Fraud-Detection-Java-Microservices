@@ -24,24 +24,43 @@ class TransactionRepositoryTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void historyContainsOnlyTheSendersTransactionsNewestFirst() {
+    void historyContainsSentAndCompletedReceivedTransfersNewestFirst() {
         LocalDateTime now = LocalDateTime.of(2026, 1, 10, 12, 0);
-        String oldest = save("111", now.minusDays(2));
-        String newest = save("111", now);
-        String middle = save("111", now.minusDays(1));
-        save("999", now);
+        String sentOldest = save("111", "222", TransactionStatus.COMPLETED, now.minusDays(3));
+        String receivedCompleted = save("333", "111", TransactionStatus.COMPLETED, now.minusDays(2));
+        String sentFlagged = save("111", "222", TransactionStatus.FLAGGED, now.minusDays(1));
+        String sentNewest = save("111", "444", TransactionStatus.PROCESSING, now);
 
-        assertThat(transactionRepository.findBySenderAccountNumberOrderByCreatedAtDesc("111"))
-                .extracting(Transaction::getId).containsExactly(newest, middle, oldest);
+        assertThat(transactionRepository.findHistory("111")).extracting(Transaction::getId)
+                .containsExactly(sentNewest, sentFlagged, receivedCompleted, sentOldest);
     }
 
-    private String save(String sender, LocalDateTime createdAt) {
+    @Test
+    void incomingTransfersThatDidNotCompleteAreNotShownToTheReceiver() {
+        LocalDateTime now = LocalDateTime.of(2026, 1, 10, 12, 0);
+        save("333", "111", TransactionStatus.PROCESSING, now);
+        save("333", "111", TransactionStatus.PENDING_VERIFICATION, now);
+        save("333", "111", TransactionStatus.FLAGGED, now); // refunded to the sender
+        save("333", "111", TransactionStatus.FAILED, now);
+
+        assertThat(transactionRepository.findHistory("111")).isEmpty();
+        assertThat(transactionRepository.findHistory("333")).hasSize(4); // the sender sees them all
+    }
+
+    @Test
+    void otherAccountsTransfersAreNotInTheHistory() {
+        save("999", "888", TransactionStatus.COMPLETED, LocalDateTime.of(2026, 1, 10, 12, 0));
+
+        assertThat(transactionRepository.findHistory("111")).isEmpty();
+    }
+
+    private String save(String sender, String receiver, TransactionStatus status, LocalDateTime createdAt) {
         Transaction transaction = new Transaction();
         transaction.setSenderAccountNumber(sender);
-        transaction.setReceiverAccountNumber("222");
+        transaction.setReceiverAccountNumber(receiver);
         transaction.setAmount(new BigDecimal("10.00"));
         transaction.setType(TransactionType.TRANSFER);
-        transaction.setStatus(TransactionStatus.PROCESSING);
+        transaction.setStatus(status);
         String id = transactionRepository.saveAndFlush(transaction).getId();
         // @CreationTimestamp always writes "now", so set the date directly to control the order
         jdbcTemplate.update("update transactions set created_at = ? where id = ?", createdAt, id);

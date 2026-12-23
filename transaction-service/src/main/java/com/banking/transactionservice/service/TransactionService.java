@@ -136,8 +136,9 @@ public class TransactionService {
                 throw new AccessDeniedException("not your account");
             }
         }
+        // transfers sent from the account and completed transfers received by it
         return transactionRepository
-                .findBySenderAccountNumberOrderByCreatedAtDesc(accountNumber)
+                .findHistory(accountNumber)
                 .stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());

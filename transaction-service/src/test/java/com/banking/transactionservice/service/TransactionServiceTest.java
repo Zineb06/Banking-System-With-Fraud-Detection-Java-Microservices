@@ -141,7 +141,7 @@ class TransactionServiceTest {
     @Test
     void historyIsMappedInRepositoryOrder() {
         senderOwnedBy(ALICE);
-        when(transactionRepository.findBySenderAccountNumberOrderByCreatedAtDesc("111"))
+        when(transactionRepository.findHistory("111"))
                 .thenReturn(List.of(transaction("tx-2"), transaction("tx-1")));
 
         assertThat(transactionService.getTransactionHistory("111", ALICE_CALLER))
