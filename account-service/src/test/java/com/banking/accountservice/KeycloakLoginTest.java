@@ -49,6 +49,8 @@ class KeycloakLoginTest {
     private static final String CUSTOMER_PASSWORD = "Customer-Test-Pass-1";
     private static final String ADMIN = "admin@banking.local";
     private static final String ADMIN_PASSWORD = "Admin-Test-Pass-1";
+    private static final String LOADTEST = "loadtest@banking.local";
+    private static final String LOADTEST_PASSWORD = "Loadtest-Test-Pass-1";
     private static final String TRANSACTION_SECRET = "transaction-test-secret";
     private static final String KEYCLOAK_ADMIN_PASSWORD = "keycloak-admin-test";
 
@@ -64,6 +66,7 @@ class KeycloakLoginTest {
             .withEnv("PAYMENT_SERVICE_CLIENT_SECRET", "payment-test-secret")
             .withEnv("DEMO_CUSTOMER_PASSWORD", CUSTOMER_PASSWORD)
             .withEnv("DEMO_ADMIN_PASSWORD", ADMIN_PASSWORD)
+            .withEnv("LOADTEST_PASSWORD", LOADTEST_PASSWORD)
             .withCopyFileToContainer(MountableFile.forHostPath("../keycloak/banking-realm.json"),
                     "/opt/keycloak/data/import/banking-realm.json")
             .withExposedPorts(8080, 9000)
@@ -104,6 +107,16 @@ class KeycloakLoginTest {
         JsonNode claims = claims(login(ADMIN, ADMIN_PASSWORD).get("access_token").asString());
 
         assertThat(roles(claims)).contains("ADMIN").doesNotContain("SERVICE");
+    }
+
+    @Test
+    void loadTestUserIsAnOrdinaryCustomerSeparateFromTheDemoUsers() throws Exception {
+        JsonNode claims = claims(login(LOADTEST, LOADTEST_PASSWORD).get("access_token").asString());
+
+        assertThat(roles(claims)).contains("CUSTOMER").doesNotContain("ADMIN", "SERVICE");
+        assertThat(claims.get("sub").asString())
+                .isNotEqualTo(claims(login(CUSTOMER, CUSTOMER_PASSWORD).get("access_token").asString())
+                        .get("sub").asString());
     }
 
     @Test
